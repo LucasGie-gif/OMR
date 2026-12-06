@@ -240,6 +240,7 @@ table.tbl td.l, table.tbl th.l { text-align: left; }
 /* 시험 편집 */
 .item-card { border: 1.5px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px; background: #fff; }
 .item-card.k-essay { border-color: #c9b8f5; }
+.item-card.focus { box-shadow: 0 0 0 3px rgba(47,91,231,.35); border-color: var(--pri); }
 .item-card.k-written { border-color: #f5c9a8; }
 .item-card.k-short { border-color: #a8dcf5; }
 .item-top { display: grid; grid-template-columns: 54px 1fr 1fr 1fr 70px 36px; gap: 6px; align-items: center; }
@@ -248,8 +249,15 @@ table.tbl td.l, table.tbl th.l { text-align: left; }
 .ans-pick { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .mini-lbl { font-size: 12px; color: var(--mute); font-weight: 600; }
 .ai-box { border: 1.5px dashed #b9c6f5; background: #f7f9ff; border-radius: 14px; padding: 14px; }
-.file-pick { display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--line); background: #fff; border-radius: 12px; padding: 10px 12px; cursor: pointer; }
-.file-pick input { display: none; }
+.drop { border: 2px dashed #b9c6f5; background: #fff; border-radius: 14px; padding: 16px 14px; cursor: pointer; transition: background .15s, border-color .15s; outline: none; }
+.drop:focus-visible { box-shadow: 0 0 0 3px rgba(47,91,231,.2); }
+.drop.over { border-style: solid; border-color: var(--pri); background: #e1e9ff; }
+.drop-in { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; pointer-events: none; }
+.drop-in b { font-size: 15px; }
+.drop-files { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.drop-files:empty { display: none; }
+.drop-file { display: flex; align-items: center; gap: 8px; background: #f4f6fb; border-radius: 9px; padding: 7px 10px; font-size: 13px; text-align: left; }
+.drop-file button { border: 0; background: none; color: var(--bad); cursor: pointer; font-size: 15px; padding: 2px 6px; flex: none; }
 .err-list { margin: 0; padding-left: 18px; color: var(--bad); text-align: left; }
 .warn-list { margin: 0; padding-left: 18px; color: #9a6200; text-align: left; }
 
@@ -381,7 +389,7 @@ table.tbl td.l, table.tbl th.l { text-align: left; }
 <div id="print-area"></div>
 <script>
   /* ▼ 구글 Apps Script 웹 앱 주소를 여기에 넣으면 실제 운영 모드, 비워두면 데모 모드 */
-  window.OMR_CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbxuhggRv_0AzoafCELRUM0FN-HoaazXPsubRwB4fUITggvYHSiaqh5aSmt5RJ1Vr4IM/exec', BUILD: '2026-12-06 06:20' };
+  window.OMR_CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbzvYQRjuIyxPPqFFDRk-E9RtMqgY8gwqN1ql3J04keeqcXdpPl4shHRMyMQXE_QmP4i/exec', BUILD: '2026-12-06 06:49' };
 </script>
 <script>/* ===== OMR 핵심 계산 로직 (서버·화면 공용) ===== */
 var OMRCore = (function () {
@@ -462,7 +470,7 @@ var OMRCore = (function () {
     return s || '-';
   }
   function keyDisplay(item) {
-    if (item.kind === 'mc') { var a = sortNums(toArr(item.answer)); return a.length ? a.join(',') : '미입력'; }
+    if (item.kind === 'mc') { var a = sortNums(toArr(item.answer)); return a.length ? a.join(item.anyOf && a.length > 1 ? ' 또는 ' : ',') : '미입력'; }
     if (item.kind === 'short') { var b = toArr2(item.answer); return b.length ? b.join(' / ') : '미입력'; }
     if (item.kind === 'written') return '서술형';
     return '에세이';
@@ -502,7 +510,9 @@ var OMRCore = (function () {
     } else if (item.kind === 'mc') {
       var key = toArr(item.answer);
       if (!key.length) { res.status = 'pending'; return res; }
-      res.score = sameSet(toArr(ans), key) ? max : 0;
+      var sel = toArr(ans);
+      if (item.anyOf && key.length > 1) res.score = (sel.length === 1 && key.indexOf(sel[0]) >= 0) ? max : 0;
+      else res.score = sameSet(sel, key) ? max : 0;
     } else if (item.kind === 'short') {
       var keys = toArr2(item.answer).map(normText);
       if (!keys.length) { res.status = 'pending'; return res; }
@@ -708,7 +718,8 @@ var OMRCore = (function () {
       no: Number(it.no), kind: kind, type: String(it.type || '').trim(), subtype: String(it.subtype || '').trim(),
       points: round1(it.points), answer: kind === 'mc' ? sortNums(toArr(it.answer)) : toArr2(it.answer),
       choices: kind === 'mc' ? Number(it.choices || 5) : 0, prompt: String(it.prompt || ''),
-      explanation: String(it.explanation || ''), allCorrect: !!it.allCorrect, essay: null
+      explanation: String(it.explanation || ''), allCorrect: !!it.allCorrect, essay: null,
+      anyOf: kind === 'mc' ? !!it.anyOf : false
     };
     if (kind === 'written' && Array.isArray(it.answer)) o.answer = it.answer.map(String); // 모범답안
     if (kind === 'essay') {
@@ -717,6 +728,27 @@ var OMRCore = (function () {
       o.essay = { unit: UNITS[e.unit] ? e.unit : 'chars', min: Number(e.min) || 0, max: Number(e.max) || 0, allowMax: Number(e.allowMax) || 0 };
     }
     return o;
+  }
+
+  function totalPoints(items) { return round1((items || []).reduce(function (s, it) { return s + (Number(it.points) || 0); }, 0)); }
+
+  /* 정답·배점 바뀐 내용 요약 (제출 후 수정할 때 확인용) */
+  function examChanges(oldItems, newItems) {
+    var lines = [], om = {}, nm = {};
+    (oldItems || []).forEach(function (it) { om[String(it.no)] = normalizeItem(it); });
+    (newItems || []).forEach(function (it) { nm[String(it.no)] = normalizeItem(it); });
+    Object.keys(nm).sort(function (a, b) { return a - b; }).forEach(function (k) {
+      var n = nm[k], o = om[k];
+      if (!o) { lines.push(k + '번 문항 추가 (' + KINDS[n.kind] + ', ' + n.points + '점)'); return; }
+      if (n.kind !== o.kind) lines.push(k + '번 형식: ' + KINDS[o.kind] + ' → ' + KINDS[n.kind]);
+      else if (n.kind === 'written') { if (JSON.stringify(n.answer) !== JSON.stringify(o.answer)) lines.push(k + '번 모범답안 수정'); }
+      else if (n.kind !== 'essay' && (JSON.stringify(n.answer) !== JSON.stringify(o.answer) || n.anyOf !== o.anyOf)) lines.push(k + '번 정답: ' + keyDisplay(o) + ' → ' + keyDisplay(n));
+      if (n.points !== o.points) lines.push(k + '번 배점: ' + o.points + '점 → ' + n.points + '점');
+      if (n.allCorrect !== o.allCorrect) lines.push(k + '번 전원 정답 처리 ' + (n.allCorrect ? '켬' : '끔'));
+      if (n.kind === 'essay' && JSON.stringify(n.essay) !== JSON.stringify(o.essay)) lines.push(k + '번 분량 기준 수정');
+    });
+    Object.keys(om).forEach(function (k) { if (!nm[k]) lines.push(k + '번 문항 삭제'); });
+    return lines;
   }
 
   // 시험지(학생용) — 정답·해설 제외
@@ -734,7 +766,7 @@ var OMRCore = (function () {
     answerDisplay: answerDisplay, keyDisplay: keyDisplay, isAnswered: isAnswered,
     gradeItem: gradeItem, gradeSubmission: gradeSubmission, rankAll: rankAll, typeStats: typeStats,
     buildReport: buildReport, itemAnalysis: itemAnalysis, validateExam: validateExam,
-    normalizeItem: normalizeItem, publicItems: publicItems
+    normalizeItem: normalizeItem, publicItems: publicItems, totalPoints: totalPoints, examChanges: examChanges
   };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = OMRCore;
@@ -752,7 +784,7 @@ var OMRServer = (function () {
       ['status', '응시 상태', 's'], ['itemCount', '문항 수', 'n'], ['totalPoints', '총점', 'n'], ['createdAt', '만든 날', 's'], ['updatedAt', '수정한 날', 's']] },
     items: { sheet: '문항', cols: [['examId', '시험ID', 's'], ['no', '번호', 'n'], ['kind', '형식', 's'], ['type', '유형', 's'], ['subtype', '세부유형', 's'],
       ['points', '배점', 'n'], ['answer', '정답', 'j'], ['choices', '보기 수', 'n'], ['prompt', '문항 내용', 's'], ['explanation', '해설', 's'],
-      ['essay', '분량 설정', 'j'], ['allCorrect', '전원 정답 처리', 'b']] },
+      ['essay', '분량 설정', 'j'], ['allCorrect', '전원 정답 처리', 'b'], ['anyOf', '복수 정답 인정', 'b']] },
     publish: { sheet: '점수공개', cols: [['examId', '시험ID', 's'], ['classId', '반ID', 's'], ['published', '공개', 'b'], ['updatedAt', '변경 시각', 's']] },
     subs: { sheet: '제출', cols: [['id', 'ID', 's'], ['examId', '시험ID', 's'], ['examTitle', '시험명', 's'], ['classId', '반ID', 's'], ['className', '반', 's'],
       ['name', '이름', 's'], ['grade', '학년', 's'], ['school', '학교', 's'], ['teacher', '담임', 's'], ['pin', '조회 비밀번호', 's'],
@@ -998,11 +1030,12 @@ var OMRServer = (function () {
         }
         T('items').insertMany(items.map(function (it) {
           return { examId: id, no: it.no, kind: it.kind, type: it.type, subtype: it.subtype, points: it.points,
-            answer: it.answer, choices: it.choices, prompt: it.prompt, explanation: it.explanation, essay: it.essay, allCorrect: it.allCorrect };
+            answer: it.answer, choices: it.choices, prompt: it.prompt, explanation: it.explanation, essay: it.essay, allCorrect: it.allCorrect, anyOf: it.anyOf };
         }));
+        var regraded = T('subs').all().filter(function (s) { return s.examId === id; }).length;
         recomputeExam(id);
         clearBoot();
-        return { id: id };
+        return { id: id, regraded: regraded };
       });
     };
 
@@ -2158,6 +2191,7 @@ route(/^#\/t\/exam\/(.+)$/, tGuard(function (id) {
       if (!e) throw new Error('시험을 찾을 수 없어요.');
       base = { exam: { id: e.id, title: e.title, date: e.date, category: e.category, subCount: e.subCount }, items: JSON.parse(JSON.stringify(e.items)) };
     }
+    S.edOrig = id === 'new' ? null : JSON.parse(JSON.stringify(base.items));
     var dr = store(ED_KEY);
     if (dr && dr.key === id && JSON.stringify(dr.ed) !== JSON.stringify(base)) {
       return confirmBox('저장하지 않고 나간 편집 내용이 있어요. 불러올까요?', '작성 중이던 내용', '불러오기').then(function (ok) {
@@ -2167,6 +2201,7 @@ route(/^#\/t\/exam\/(.+)$/, tGuard(function (id) {
     }
     S.ed = base; S.edKey = id; renderEditor();
   }).catch(function (e) { tError('exams', e); });
+  S.aiFiles = { q: [], a: [] };
 }));
 
 function edSave() { clearTimeout(edSave.t); edSave.t = setTimeout(function () { store(ED_KEY, { key: S.edKey, ed: S.ed }); }, 400); }
@@ -2200,6 +2235,11 @@ function itemCardHTML(it, i) {
     h += '<div class="ans-pick"><span class="mini-lbl">정답</span>' + bs +
       '<span class="mini-lbl" style="margin-left:8px">보기</span><select class="inp sm" style="width:72px" data-i="' + i + '" data-f="choices">' +
       [4, 5].map(function (n) { return '<option' + (Number(it.choices) === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>';
+    if (ans.length > 1) {
+      h += '<div class="row wrap-row"><span class="mini-lbl">정답이 ' + ans.length + '개일 때</span><select class="inp sm" style="width:auto;min-width:290px" data-i="' + i + '" data-f="anyOf">' +
+        '<option value=""' + (it.anyOf ? '' : ' selected') + '>모두 골라야 정답 (복수 정답 문항)</option>' +
+        '<option value="1"' + (it.anyOf ? ' selected' : '') + '>하나만 골라도 정답 (복수 정답 인정)</option></select></div>';
+    }
   } else if (it.kind === 'short') {
     h += '<div><span class="mini-lbl">정답 (여러 개 인정하면 / 로 구분)</span><input class="inp sm" data-i="' + i + '" data-f="answerText" value="' + esc(C.toArr2(it.answer).join(' / ')) + '" placeholder="예: looking forward to / look forward to"></div>' +
       '<div><span class="mini-lbl">문항 내용 (선택)</span><input class="inp sm" data-i="' + i + '" data-f="prompt" value="' + esc(it.prompt) + '"></div>';
@@ -2223,9 +2263,80 @@ function itemCardHTML(it, i) {
 }
 
 function edTotals() {
-  var tot = S.ed.items.reduce(function (s, it) { return s + (Number(it.points) || 0); }, 0);
-  return S.ed.items.length + '문항 · 총점 ' + fmt(tot) + '점';
+  var tot = C.totalPoints(S.ed.items);
+  var h = S.ed.items.length + '문항 · 총점 <b>' + fmt(tot) + '점</b>';
+  if (tot > 100) h += ' <span class="chip bad">100점 초과! ' + fmt(C.round1(tot - 100)) + '점 많아요</span>';
+  else if (tot > 0 && tot < 100) h += ' <span class="muted">(100점까지 ' + fmt(C.round1(100 - tot)) + '점)</span>';
+  return h;
 }
+function paintTotals() { var el = $('#ed-tot'); if (el) el.innerHTML = edTotals(); }
+function rerenderItem(i) {
+  var old = $('#ed-' + i); if (!old) return;
+  var tmp = document.createElement('div'); tmp.innerHTML = itemCardHTML(S.ed.items[i], i);
+  old.parentNode.replaceChild(tmp.firstElementChild, old);
+}
+
+/* ---- 문제지·해설지 파일: 눌러서 선택 + 끌어다 놓기 ---- */
+var AI_OK_TYPE = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
+function dropZoneHTML(k, label) {
+  return '<div class="drop" data-drop="' + k + '" tabindex="0" role="button" aria-label="' + label + ' 파일 올리기">' +
+    '<input type="file" id="ai-' + k + '" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif" multiple hidden>' +
+    '<div class="drop-in"><b>' + label + '</b><span class="small muted">PDF·사진을 여기로 끌어다 놓거나 눌러서 선택</span></div>' +
+    '<div class="drop-files" id="ai-' + k + '-list">' + dropListHTML(k) + '</div></div>';
+}
+function dropListHTML(k) {
+  var list = (S.aiFiles && S.aiFiles[k]) || [];
+  return (list.length > 1 ? '<div class="row small"><span class="muted grow">' + list.length + '개 파일</span><button type="button" class="btn sm ghost" data-rmfile="' + k + ':all" style="color:var(--bad);min-height:28px;padding:2px 6px">모두 빼기</button></div>' : '') +
+    list.map(function (f, i) {
+    return '<div class="drop-file"><span class="grow">' + esc(f.name) + ' <span class="muted">(' + (f.size / 1048576).toFixed(1) + 'MB)</span></span>' +
+      '<button type="button" data-rmfile="' + k + ':' + i + '" aria-label="' + esc(f.name) + ' 빼기">✕</button></div>';
+  }).join('');
+}
+function addAiFiles(k, files) {
+  S.aiFiles = S.aiFiles || { q: [], a: [] };
+  var bad = [];
+  Array.prototype.forEach.call(files || [], function (f) {
+    var okType = AI_OK_TYPE.test(f.type) || /\.pdf$/i.test(f.name);
+    if (!okType) { bad.push(f.name); return; }
+    var dup = S.aiFiles[k].some(function (g) { return g.name === f.name && g.size === f.size; });
+    if (!dup) S.aiFiles[k].push(f);
+  });
+  if (bad.length) alertBox(bad.join(', ') + '\n\nPDF나 사진(JPG·PNG) 파일만 올릴 수 있어요. 한글(HWP) 파일은 [파일] → [PDF로 저장하기]로 바꿔서 올려 주세요.', '올릴 수 없는 파일');
+  var box = $('#ai-' + k + '-list'); if (box) box.innerHTML = dropListHTML(k);
+}
+function bindDropZones() {
+  $$('.drop[data-drop]').forEach(function (z) {
+    var k = z.getAttribute('data-drop'), inp = $('#ai-' + k), depth = 0;
+    z.addEventListener('click', function (e) {
+      var rm = e.target.closest('[data-rmfile]');
+      if (rm) {
+        var p = rm.getAttribute('data-rmfile').split(':');
+        if (p[1] === 'all') S.aiFiles[p[0]] = []; else S.aiFiles[p[0]].splice(Number(p[1]), 1);
+        $('#ai-' + p[0] + '-list').innerHTML = dropListHTML(p[0]); return;
+      }
+      inp.click();
+    });
+    z.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
+    inp.addEventListener('change', function () { addAiFiles(k, inp.files); inp.value = ''; });
+    z.addEventListener('dragenter', function (e) { e.preventDefault(); depth++; z.classList.add('over'); });
+    z.addEventListener('dragover', function (e) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+    z.addEventListener('dragleave', function () { depth = Math.max(0, depth - 1); if (!depth) z.classList.remove('over'); });
+    z.addEventListener('drop', function (e) {
+      e.preventDefault(); e.stopPropagation(); depth = 0; z.classList.remove('over');
+      addAiFiles(k, e.dataTransfer && e.dataTransfer.files);
+    });
+  });
+}
+// 칸 밖에 잘못 떨어뜨려도 브라우저가 파일을 열어 버리지 않게 막기
+(function () {
+  function hasFiles(e) { var t = e.dataTransfer && e.dataTransfer.types; return t && Array.prototype.indexOf.call(t, 'Files') >= 0; }
+  document.addEventListener('dragover', function (e) { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if ($('.drop[data-drop]')) toast('문제지 또는 해설지 칸 안에 놓아 주세요.');
+  });
+})();
 
 function renderEditor() {
   var ed = S.ed, ex = ed.exam, isNew = !ex.id;
@@ -2238,9 +2349,12 @@ function renderEditor() {
 
     '<div class="card ai-box"><h3>문제지·해설지로 자동 입력 (Claude AI)</h3>' +
     '<div class="small muted">문제지와 해설지를 올리면 문항 형식·유형·배점·정답·해설을 자동으로 채워요. 결과는 꼭 한 번 확인해 주세요. 한글(HWP) 파일은 PDF로 저장해서 올려 주세요.</div>' +
-    '<div class="grid2 stack mt12"><label class="file-pick"><input type="file" id="ai-q" accept="application/pdf,image/*" multiple><span>📄</span><span class="grow small" id="ai-q-n">문제지 (PDF·사진)</span></label>' +
-    '<label class="file-pick"><input type="file" id="ai-a" accept="application/pdf,image/*" multiple><span>📘</span><span class="grow small" id="ai-a-n">해설지 (PDF·사진)</span></label></div>' +
+    '<div class="grid2 stack mt12">' + dropZoneHTML('q', '문제지') + dropZoneHTML('a', '해설지·정답표') + '</div>' +
+    '<div class="hint">한 시험의 문제지가 여러 파일(페이지별 PDF·사진)로 나뉘어 있어도 한 번에 올리면 돼요. 잘못 올린 파일은 ✕로 빼고 다시 올리세요. 한 번에 시험 1개씩 분석해요.</div>' +
     '<textarea class="inp mt8" id="ai-text" style="min-height:64px" placeholder="또는 문제지·정답표 내용을 여기에 붙여넣기"></textarea>' +
+    '<div class="row wrap-row mt8"><span class="small" style="font-weight:600">배점 표시가 없는 문항</span>' +
+    '<input class="inp sm" id="ai-defpts" inputmode="decimal" style="width:90px" placeholder="자동"><span class="small">점</span>' +
+    '<span class="small muted grow" style="min-width:200px">비워 두면 AI가 시험지 안내문을 보고 정해요. 모의고사처럼 [3점]만 표시돼 있으면 나머지는 2점으로 넣어요.</span></div>' +
     '<div class="row mt8"><span class="small muted grow" id="ai-status"></span><button class="btn pri" id="ai-run">AI로 분석하기</button></div></div>' +
 
     '<div class="card"><h3>문항 추가</h3><div class="row wrap-row">' +
@@ -2273,9 +2387,7 @@ function renderEditor() {
     toks.forEach(function (tk, k) { if (mcs[k]) mcs[k].answer = tk.split(/[\/+]/).filter(Boolean); });
     edSave(); renderEditor(); toast('정답 ' + Math.min(toks.length, mcs.length) + '개를 입력했어요.' + (toks.length > mcs.length ? '\n(객관식 문항보다 많은 정답은 무시했어요)' : ''));
   };
-  ['ai-q', 'ai-a'].forEach(function (id) {
-    $('#' + id).onchange = function (e) { var n = e.target.files.length; $('#' + id + '-n').textContent = n ? n + '개 파일: ' + Array.prototype.map.call(e.target.files, function (f) { return f.name; }).join(', ') : (id === 'ai-q' ? '문제지 (PDF·사진)' : '해설지 (PDF·사진)'); };
-  });
+  bindDropZones();
   $('#ai-run').onclick = runAiParse;
 
   var box = $('#ed-items');
@@ -2288,13 +2400,18 @@ function renderEditor() {
       var arr = C.toArr(it.answer), k = arr.indexOf(c);
       if (k >= 0) arr.splice(k, 1); else arr.push(c);
       it.answer = arr.sort(function (x, y) { return x - y; });
-      a.classList.toggle('on', k < 0); a.classList.toggle('key', k < 0);
-      edSave(); return;
+      if (arr.length < 2) it.anyOf = false;
+      edSave(); rerenderItem(Number(a.getAttribute('data-ans'))); return;
     }
     var d = e.target.closest('[data-delitem]');
     if (d) { ed.items.splice(Number(d.getAttribute('data-delitem')), 1); edSave(); renderEditor(); }
   });
   $('#ed-save').onclick = saveExam;
+  if (S.edFocus != null) {
+    var fi = -1; ed.items.forEach(function (it, k) { if (String(it.no) === String(S.edFocus)) fi = k; });
+    S.edFocus = null;
+    if (fi >= 0) setTimeout(function () { var el = $('#ed-' + fi); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('focus'); } }, 60);
+  }
 }
 
 function edField(e) {
@@ -2308,6 +2425,7 @@ function edField(e) {
     fresh.type = it.type && it.kind !== 'essay' ? it.type : fresh.type; fresh.subtype = it.subtype; fresh.explanation = it.explanation; fresh.prompt = it.prompt;
     S.ed.items[Number(i)] = fresh; edSave(); renderEditor(); return;
   }
+  if (f === 'anyOf') { if (e.type !== 'change') return; it.anyOf = !!v; edSave(); rerenderItem(Number(i)); return; }
   if (f === 'choices') { if (e.type !== 'change') return; it.choices = Number(v); it.answer = C.toArr(it.answer).filter(function (x) { return Number(x) <= it.choices; }); edSave(); renderEditor(); return; }
   if (f === 'answerText') it.answer = C.toArr2(v);
   else if (f === 'modelAnswer') it.answer = v ? [v] : [];
@@ -2319,7 +2437,7 @@ function edField(e) {
   }
   else if (f === 'points') it.points = v;
   else it[f] = v;
-  if (f === 'points') $('#ed-tot').textContent = edTotals();
+  if (f === 'points') paintTotals();
   edSave();
 }
 
@@ -2336,12 +2454,30 @@ function saveExam() {
     modal({ title: '확인이 필요해요', html: '<ul class="err-list">' + v.errors.slice(0, 12).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' + (v.errors.length > 12 ? '<div class="small muted">외 ' + (v.errors.length - 12) + '개</div>' : '') });
     return;
   }
-  var p = v.warnings.length ? modal({ title: '이대로 저장할까요?', html: '<ul class="warn-list">' + v.warnings.slice(0, 10).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul><div class="small muted mt8">정답은 나중에 입력해도 돼요. 입력 전까지는 채점 대기로 표시돼요.</div>', buttons: [{ label: '취소', value: false }, { label: '저장', cls: 'pri', value: true }] }) : Promise.resolve(true);
-  p.then(function (ok) {
+  var tot = C.totalPoints(items);
+  var warns = v.warnings.slice();
+  if (tot > 100) warns.unshift('총점이 ' + fmt(tot) + '점이에요. 100점보다 ' + fmt(C.round1(tot - 100)) + '점 많아요. 배점을 다시 확인해 주세요.');
+  var changes = (ed.exam.id && ed.exam.subCount && S.edOrig) ? C.examChanges(S.edOrig, items) : [];
+  var steps = Promise.resolve(true);
+  if (warns.length) steps = steps.then(function (ok) {
+    if (!ok) return false;
+    return modal({ title: '이대로 저장할까요?', html: '<ul class="warn-list">' + warns.slice(0, 10).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+      (v.warnings.length ? '<div class="small muted mt8">정답은 나중에 입력해도 돼요. 입력 전까지는 채점 대기로 표시돼요.</div>' : ''),
+      buttons: [{ label: '돌아가서 고치기', value: false }, { label: '그래도 저장', cls: 'pri', value: true }] });
+  });
+  if (changes.length) steps = steps.then(function (ok) {
+    if (!ok) return false;
+    return modal({ title: '제출한 학생 ' + ed.exam.subCount + '명의 점수가 다시 계산돼요',
+      html: '<div style="text-align:left"><b>바뀐 내용</b><ul class="warn-list" style="color:#1d2433">' + changes.slice(0, 15).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        (changes.length > 15 ? '<div class="small muted">외 ' + (changes.length - 15) + '개</div>' : '') +
+        '<div class="small muted mt8">저장하면 모든 학생의 점수·등수·리포트에 바로 반영돼요. 이미 공개한 리포트도 새 점수로 보여요. 선생님이 직접 준 부분 점수·정답 처리는 그대로 유지돼요.</div></div>',
+      buttons: [{ label: '취소', value: false }, { label: '저장하고 다시 채점', cls: 'pri', value: true }] });
+  });
+  steps.then(function (ok) {
     if (!ok) return;
-    withBusy('저장하는 중...', api('tSaveExam', { exam: { id: ed.exam.id, title: ed.exam.title, date: ed.exam.date, category: ed.exam.category }, items: items }, { retries: 1 }))
-      .then(function (r) { store(ED_KEY, null); delete S.res[r.id]; return loadTeacher(true); })
-      .then(function () { toast('저장했어요.'); go('#/t/exams'); }).catch(showErr);
+    withBusy(changes.length ? '저장하고 다시 채점하는 중...' : '저장하는 중...', api('tSaveExam', { exam: { id: ed.exam.id, title: ed.exam.title, date: ed.exam.date, category: ed.exam.category }, items: items }, { retries: 1 }))
+      .then(function (r) { store(ED_KEY, null); delete S.res[r.id]; S.edOrig = null; return loadTeacher(true).then(function () { return r; }); })
+      .then(function (r) { toast(r.regraded ? '저장했어요. 제출한 ' + r.regraded + '명의 점수를 다시 계산했어요.' : '저장했어요.', 3500); go('#/t/exams'); }).catch(showErr);
   });
 }
 
@@ -2422,7 +2558,8 @@ function renderResults(id) {
     '<div class="st"><b style="color:' + (pendN ? '#e5484d' : 'inherit') + '">' + pendN + '명</b><span>채점 대기</span></div></div>' +
     '<div class="btns mt12"><button class="btn sm" id="bulk-print"' + (rows.length ? '' : ' disabled') + '>리포트 일괄 인쇄 · PDF</button>' +
     (hasManual ? '<button class="btn sm soft" id="bulk-ai">서술형·에세이 AI 문법 체크</button>' : '') +
-    '<a class="btn sm" href="#/t/analysis/' + esc(id) + '">문항 분석</a></div></div>';
+    '<a class="btn sm" href="#/t/analysis/' + esc(id) + '">문항 분석</a>' +
+    '<a class="btn sm" href="#/t/exam/' + esc(id) + '">정답·배점 수정</a></div></div>';
 
   h += '<div class="card"><h3>성적 순위 <span class="small muted">(총점 ' + fmt(max) + '점)</span></h3>';
   if (!rows.length) h += '<div class="center muted small" style="padding:20px">제출한 학생이 없어요.</div>';
@@ -2700,7 +2837,8 @@ function renderAnalysis(id) {
   if (!n) h += '<div class="center muted small" style="padding:20px">제출한 학생이 없어요.</div>';
   ia.forEach(function (x) {
     h += '<div class="ia-item"><div class="row"><b>' + x.no + '번</b><span class="small muted">' + esc(x.type || C.KINDS[x.kind]) + (x.subtype ? ' · ' + esc(x.subtype) : '') + ' · ' + fmt(x.points) + '점 · 정답 ' + esc(x.key) + '</span>' +
-      (x.allCorrect ? '<span class="chip ok">전원 정답 처리</span>' : '') + '<span class="right" style="font-weight:800;color:' + (x.wrongRate >= 50 ? '#e5484d' : '#1d2433') + '">오답률 ' + fmt(x.wrongRate) + '%</span></div>' +
+      (x.allCorrect ? '<span class="chip ok">전원 정답 처리</span>' : '') + '<span class="right" style="font-weight:800;color:' + (x.wrongRate >= 50 ? '#e5484d' : '#1d2433') + '">오답률 ' + fmt(x.wrongRate) + '%</span>' +
+      '<button class="btn sm ghost" data-fixno="' + x.no + '" style="color:var(--pri)">정답 수정</button></div>' +
       '<div class="ia-bar"><i style="width:' + x.wrongRate + '%"></i></div>' +
       '<div class="small muted">정답 ' + x.correct + '명' + (x.partial ? ' · 부분 점수 ' + x.partial + '명' : '') + ' / 채점 ' + x.n + '명' + (x.n < x.total ? ' (채점 대기 ' + (x.total - x.n) + '명)' : '') + '</div>';
     if (x.dist) {
@@ -2714,6 +2852,7 @@ function renderAnalysis(id) {
   setApp(tShell('analysis', h)); bindShell();
   $('#ex-sel').onchange = function (e) { go('#/t/analysis/' + e.target.value); };
   bindChips(S.ui.iaClasses, function () { renderAnalysis(id); });
+  $$('[data-fixno]').forEach(function (b) { b.onclick = function () { S.edFocus = b.getAttribute('data-fixno'); go('#/t/exam/' + id); }; });
 }
 
 /* ================= 반 · 선생님 ================= */
@@ -2905,16 +3044,16 @@ function fileToBlock(f) {
 }
 
 var PARSE_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['title', 'items'],
+  type: 'object', additionalProperties: false, required: ['title', 'defaultPoints', 'pointsNote', 'items'],
   properties: {
-    title: { type: 'string' },
+    title: { type: 'string' }, defaultPoints: { type: 'number' }, pointsNote: { type: 'string' },
     items: {
       type: 'array', items: {
         type: 'object', additionalProperties: false,
-        required: ['no', 'kind', 'type', 'subtype', 'points', 'answers', 'choices', 'prompt', 'explanation'],
+        required: ['no', 'kind', 'type', 'subtype', 'points', 'pointsMarked', 'answers', 'choices', 'prompt', 'explanation'],
         properties: {
           no: { type: 'integer' }, kind: { type: 'string', enum: ['mc', 'short', 'written', 'essay'] },
-          type: { type: 'string' }, subtype: { type: 'string' }, points: { type: 'number' },
+          type: { type: 'string' }, subtype: { type: 'string' }, points: { type: 'number' }, pointsMarked: { type: 'boolean' },
           answers: { type: 'array', items: { type: 'string' } }, choices: { type: 'integer' },
           prompt: { type: 'string' }, explanation: { type: 'string' }
         }
@@ -2928,7 +3067,9 @@ var PARSE_SYSTEM = [
   '- 모든 문항을 번호 순서대로 빠짐없이 넣어. 번호(no)는 시험지에 적힌 번호.',
   '- kind: 객관식은 "mc", 한 단어·짧은 구를 쓰는 단답형은 "short", 문장을 쓰거나 조건 영작·서술하는 문항은 "written", 에세이·논술(긴 글)은 "essay".',
   '- answers: 객관식은 보기 번호 숫자 문자열(①→"1"). 정답이 여러 개면 모두 넣어. 단답형은 인정되는 정답들. 서술형은 모범답안 1개. 에세이는 빈 배열. 정답을 모르면 빈 배열.',
-  '- points: 시험지에 적힌 배점(예: [3점], 3.5점). 적혀 있지 않으면 0.',
+  '- points / pointsMarked: 문항 옆이나 끝, 또는 정답표·배점표에 그 문항의 배점이 적혀 있으면(예: [3점], (3.5점), 4점) 그 값을 넣고 pointsMarked=true. 소수점은 한 자리까지. 그 문항에 배점이 따로 적혀 있지 않으면 points=0, pointsMarked=false.',
+  '- defaultPoints: 배점이 따로 적혀 있지 않은 문항에 줄 기본 배점. 시험지 안내문(예: "배점은 2점, 3점 문항에만 점수가 표시되어 있습니다")에 근거가 있으면 그 값. 수능·학력평가·전국연합 영어 모의고사처럼 일부 문항에만 [3점]이 표시되는 형식이면 2. 모든 문항에 배점이 적혀 있거나 근거가 없으면 0.',
+  '- pointsNote: 배점을 어떻게 판단했는지 한국어 한 문장 (예: "3점 표시 문항 8개, 나머지 2점 (시험지 안내문 기준)").',
   '- choices: 객관식 보기 개수(보통 5). 객관식이 아니면 0.',
   '- type: 가능하면 다음 중 하나 — 문법, 어휘, 독해, 대화문, 듣기, 서술형, 에세이.',
   '- subtype: 짧은 한국어 세부 유형 (예: 주제, 제목, 요지, 빈칸 추론, 글의 순서, 문장 삽입, 내용 일치, 함축 의미, 요약문, 관계사, 분사, 문맥 어휘, 응답 고르기). 모르면 빈 문자열.',
@@ -2938,11 +3079,23 @@ var PARSE_SYSTEM = [
   '- 추측으로 정답을 만들지 마. 문서에 없는 정보는 비워 둬.'
 ].join('\n');
 
+// ①·(2)·3번 같은 표기를 보기 번호 숫자로
+function choiceNum(a) {
+  var t = String(a == null ? '' : a).trim();
+  var circ = '①②③④⑤⑥⑦⑧⑨⑩'.indexOf(t.charAt(0));
+  if (circ >= 0) return String(circ + 1);
+  var m = t.match(/\d+/);
+  return m ? String(Number(m[0])) : '';
+}
+
 function runAiParse() {
-  var qf = $('#ai-q').files, af = $('#ai-a').files, txt = $('#ai-text').value.trim();
+  var fl = S.aiFiles || { q: [], a: [] };
+  var qf = fl.q, af = fl.a, txt = $('#ai-text').value.trim();
   if (!qf.length && !af.length && !txt) { toast('문제지·해설지 파일을 올리거나 내용을 붙여넣으세요.'); return; }
   var total = 0; Array.prototype.forEach.call(qf, function (f) { total += f.size; }); Array.prototype.forEach.call(af, function (f) { total += f.size; });
-  if (total > 30 * 1024 * 1024) { alertBox('파일이 너무 커요 (30MB 이하). 페이지를 나눠서 올려 주세요.'); return; }
+  if (total > 22 * 1024 * 1024) { alertBox('파일이 너무 커요. 한 번에 22MB까지 올릴 수 있어요. 사진은 해상도를 줄이거나, PDF를 나눠서 문제지 먼저 분석해 주세요.'); return; }
+  var defIn = ($('#ai-defpts') && $('#ai-defpts').value.trim()) || '';
+  if (defIn && !/^\d+(\.\d)?$/.test(defIn)) { toast('기본 배점은 숫자(소수점 한 자리까지)로 입력하세요.'); return; }
   if (DEMO) { alertBox('데모 모드에서는 AI 기능을 쓸 수 없어요. 실제 사이트에서 Claude API 키를 등록하면 사용할 수 있어요.'); return; }
   var st = $('#ai-status'), btn = $('#ai-run');
   btn.disabled = true; st.innerHTML = '<span class="spinner sm"></span> 파일 읽는 중...';
@@ -2967,11 +3120,20 @@ function runAiParse() {
     });
   }).then(function (out) {
     btn.disabled = false;
+    var def = defIn ? Number(defIn) : (out.defaultPoints > 0 ? C.round1(out.defaultPoints) : 0);
+    var usedDefault = 0, blank = 0;
     var items = (out.items || []).map(function (x) {
-      var it = newItem(x.kind, x.no, x.points > 0 ? C.round1(x.points) : '');
+      var pts = (x.pointsMarked && x.points > 0) ? C.round1(x.points) : (def || '');
+      if (!(x.pointsMarked && x.points > 0)) { if (def) usedDefault++; else blank++; }
+      var it = newItem(x.kind, x.no, pts);
+      it.points = pts;
       it.type = x.type || it.type; it.subtype = x.subtype || ''; it.explanation = x.explanation || '';
       it.prompt = x.prompt || '';
-      if (x.kind === 'mc') { it.choices = x.choices >= 2 && x.choices <= 10 ? x.choices : 5; it.answer = C.toArr(x.answers).filter(function (a) { return /^\d+$/.test(a); }); }
+      if (x.kind === 'mc') {
+        it.choices = x.choices >= 2 && x.choices <= 10 ? x.choices : 5;
+        it.answer = (x.answers || []).map(choiceNum).filter(function (a) { return a && Number(a) <= it.choices; })
+          .filter(function (a, k, arr) { return arr.indexOf(a) === k; }).sort(function (a, b) { return a - b; });
+      }
       else if (x.kind === 'short') it.answer = x.answers || [];
       else if (x.kind === 'written') it.answer = (x.answers || []).slice(0, 1);
       return it;
@@ -2981,10 +3143,19 @@ function runAiParse() {
       S.ed.items = items;
       if (!S.ed.exam.title && out.title) S.ed.exam.title = out.title;
       edSave(); renderEditor();
-      var noPts = items.filter(function (it) { return !it.points; }).length;
       var essays = items.filter(function (it) { return it.kind === 'essay'; }).length;
-      alertBox(items.length + '문항을 불러왔어요. 정답·배점·유형을 꼭 확인해 주세요.' +
-        (noPts ? '\n· 배점이 비어 있는 문항 ' + noPts + '개' : '') + (essays ? '\n· 에세이 ' + essays + '문항은 분량 기준을 직접 입력해 주세요.' : ''), 'AI 분석 완료');
+      var noKey = items.filter(function (it) { return (it.kind === 'mc' || it.kind === 'short') && !C.toArr2(it.answer).length; }).length;
+      var tot = C.totalPoints(items);
+      var lines = ['<b>' + items.length + '문항 · 총점 ' + fmt(tot) + '점</b>'];
+      if (out.pointsNote) lines.push('배점: ' + esc(out.pointsNote));
+      if (usedDefault) lines.push('배점 표시가 없는 ' + usedDefault + '문항은 ' + fmt(def) + '점으로 넣었어요.');
+      if (tot > 100) lines.push('<span style="color:#e5484d;font-weight:700">총점이 100점을 ' + fmt(C.round1(tot - 100)) + '점 넘어요. 배점을 확인해 주세요.</span>');
+      else if (tot < 100 && !blank) lines.push('<span style="color:#9a6200">총점이 100점보다 ' + fmt(C.round1(100 - tot)) + '점 적어요. 빠진 문항이나 배점을 확인해 주세요.</span>');
+      if (blank) lines.push('<span style="color:#9a6200">배점을 알 수 없는 문항 ' + blank + '개는 비워 뒀어요. 직접 입력하거나 위 "배점 표시가 없는 문항" 칸을 채우고 다시 분석하세요.</span>');
+      if (noKey) lines.push('정답을 찾지 못한 문항 ' + noKey + '개 (채점 대기로 표시돼요)');
+      if (essays) lines.push('에세이 ' + essays + '문항은 분량 기준을 직접 입력해 주세요.');
+      lines.push('<span class="muted">정답·배점·유형을 꼭 한 번 확인해 주세요.</span>');
+      modal({ title: 'AI 분석 완료', html: '<div style="text-align:left;line-height:1.8">' + lines.join('<br>') + '</div>' });
     };
     if (S.ed.items.length) confirmBox('지금 입력된 ' + S.ed.items.length + '문항을 AI 결과 ' + items.length + '문항으로 바꿀까요?', 'AI 결과 적용', '바꾸기').then(function (ok) { if (ok) apply(); else st.textContent = '적용하지 않았어요.'; });
     else apply();
